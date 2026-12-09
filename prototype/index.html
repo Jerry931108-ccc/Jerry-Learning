@@ -35,8 +35,65 @@
     margin-top: 20px;
   }
   .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--muted); font-weight: 600; }
-  .placeholder { color: var(--muted); font-size: .95rem; }
+
+  .key-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .key-name { font-size: 3rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
+  .prog-name { color: var(--muted); font-size: 1rem; }
+  .hint { color: var(--muted); font-size: .95rem; margin: 8px 0 16px; }
+
+  .chords {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+    gap: 8px;
+  }
+  .chord {
+    background: var(--panel-2);
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 4px;
+    text-align: center;
+    transition: border-color .1s, transform .1s;
+  }
+  .chord .deg { font-size: 1.5rem; font-weight: 700; }
+  .chord .name { font-size: 1.15rem; color: var(--accent); min-height: 1.6em; }
+  .chord .name.hidden { color: transparent; text-shadow: none; }
+  .chord .name.hidden::after { content: "？"; color: var(--line); }
+  .chord.now { border-color: var(--accent); transform: translateY(-3px); }
+
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  button {
+    font: inherit;
+    font-size: 1.05rem;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text);
+    cursor: pointer;
+    flex: 1 1 140px;
+    min-height: 52px;
+  }
+  button:hover { border-color: var(--accent); }
+  button.good { background: #34402f; border-color: var(--good); }
+  button.bad { background: #43302b; border-color: var(--bad); }
+  button:disabled { opacity: .4; cursor: default; }
+  kbd {
+    font-family: inherit; font-size: .75rem;
+    border: 1px solid var(--line); border-radius: 4px;
+    padding: 0 5px; margin-left: 6px; color: var(--muted);
+  }
+  .grade { display: none; }
+  .grade.show { display: flex; }
+  .feedback { margin-top: 12px; min-height: 1.5em; color: var(--muted); }
+
+  .tempo { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  .tempo input { flex: 1; accent-color: var(--accent); }
+
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; text-align: center; }
+  @media (max-width: 480px) {
+    .key-name { font-size: 2.4rem; }
+    kbd { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -48,10 +105,248 @@
 
   <section class="card" id="practice">
     <h2>今天的題目</h2>
-    <p class="placeholder">練習功能下一步加入。</p>
+    <div class="key-line">
+      <div class="key-name" id="keyName">G 大調</div>
+      <div class="prog-name" id="progName"></div>
+    </div>
+    <p class="hint" id="hint">先不要看答案，直接在琴上用這個調彈一次。彈完再按「看答案」或「播放」核對。</p>
+
+    <div class="chords" id="chords"></div>
+
+    <div class="tempo">
+      <span>播放速度</span>
+      <input type="range" id="tempo" min="50" max="120" value="80">
+      <span id="tempoLabel">80 BPM</span>
+    </div>
+
+    <div class="btns">
+      <button id="revealBtn">看答案<kbd>A</kbd></button>
+      <button id="playBtn">▶ 播放<kbd>空白鍵</kbd></button>
+      <button id="skipBtn">換一題<kbd>N</kbd></button>
+    </div>
+    <div class="btns grade" id="gradeBtns">
+      <button class="good" id="rightBtn">彈對了<kbd>1</kbd></button>
+      <button class="bad" id="wrongBtn">要再練<kbd>2</kbd></button>
+    </div>
+    <div class="feedback" id="feedback"></div>
   </section>
 
   <footer>Jerry-Learning 原形 1</footer>
 </div>
+
+<script>
+/* ---------- 樂理：調、級數、和弦名稱 ---------- */
+const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
+// 1、4、5 級是大三和弦；2、3、6 級是小三和弦
+const MINOR_DEGREES = [2, 3, 6];
+
+// C 調你已經精熟，所以只練其他 11 個大調（寫法用流行樂譜常見的）
+const KEYS = [
+  { letter: "G", acc: 0 }, { letter: "D", acc: 0 }, { letter: "A", acc: 0 },
+  { letter: "E", acc: 0 }, { letter: "B", acc: 0 }, { letter: "F", acc: 1 },
+  { letter: "F", acc: 0 }, { letter: "B", acc: -1 }, { letter: "E", acc: -1 },
+  { letter: "A", acc: -1 }, { letter: "D", acc: -1 }
+];
+
+// 第一次練習用的流行和弦進行（都是你在 C 調已經會的）
+const PROGRESSIONS = [
+  { name: "4536251", degrees: [4, 5, 3, 6, 2, 5, 1] },
+  { name: "1645", degrees: [1, 6, 4, 5] },
+  { name: "1564", degrees: [1, 5, 6, 4] },
+  { name: "6415", degrees: [6, 4, 1, 5] },
+  { name: "卡農 15634145", degrees: [1, 5, 6, 3, 4, 1, 4, 5] },
+  { name: "2516", degrees: [2, 5, 1, 6] }
+];
+
+function accSymbol(a) {
+  return a > 0 ? "♯".repeat(a) : a < 0 ? "♭".repeat(-a) : "";
+}
+function keyLabel(k) { return k.letter + accSymbol(k.acc); }
+function keyPc(k) { return (LETTER_PC[k.letter] + k.acc + 12) % 12; }
+
+// 算出某個調裡第 n 級的音名（字母照音階順序，升降記號自動算）
+function degreeNote(k, degree) {
+  const i = LETTERS.indexOf(k.letter);
+  const letter = LETTERS[(i + degree - 1) % 7];
+  const pc = (keyPc(k) + MAJOR_STEPS[degree - 1]) % 12;
+  let acc = pc - LETTER_PC[letter];
+  if (acc > 6) acc -= 12;
+  if (acc < -6) acc += 12;
+  return { name: letter + accSymbol(acc), pc };
+}
+function chordOf(k, degree) {
+  const note = degreeNote(k, degree);
+  const minor = MINOR_DEGREES.includes(degree);
+  return {
+    degreeLabel: degree + (minor ? "m" : ""),
+    name: note.name + (minor ? "m" : ""),
+    rootPc: note.pc,
+    minor
+  };
+}
+
+/* ---------- 聲音：用瀏覽器內建的合成器彈和弦 ---------- */
+let audioCtx = null;
+let playTimers = [];
+let playingNodes = [];
+
+function getAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+function playNote(ctx, midi, start, dur, vol) {
+  const osc = ctx.createOscillator();
+  const osc2 = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "triangle";
+  osc2.type = "sine";
+  osc.frequency.value = midiToFreq(midi);
+  osc2.frequency.value = midiToFreq(midi) * 2;
+  const g2 = ctx.createGain();
+  g2.gain.value = 0.25;
+  osc.connect(gain);
+  osc2.connect(g2).connect(gain);
+  gain.connect(ctx.destination);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(vol, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(vol * 0.35, start + 0.4);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  osc.start(start); osc2.start(start);
+  osc.stop(start + dur + 0.05); osc2.stop(start + dur + 0.05);
+  playingNodes.push(osc, osc2);
+}
+
+function chordMidis(chord) {
+  // 右手：在中央 C 附近的原位三和弦；左手：低八度的根音
+  let root = 60 + chord.rootPc;
+  if (root > 66) root -= 12;
+  const third = root + (chord.minor ? 3 : 4);
+  const fifth = root + 7;
+  return { bass: root - 12, right: [root, third, fifth] };
+}
+
+function stopPlayback() {
+  playTimers.forEach(clearTimeout);
+  playTimers = [];
+  playingNodes.forEach(n => { try { n.stop(); } catch (e) {} });
+  playingNodes = [];
+  document.querySelectorAll(".chord.now").forEach(el => el.classList.remove("now"));
+}
+
+function playProgression() {
+  const ctx = getAudio();
+  if (!ctx) { setFeedback("這個瀏覽器不支援播放聲音。"); return; }
+  stopPlayback();
+  const bpm = Number(tempoInput.value);
+  const beat = 60 / bpm;
+  const chordLen = beat * 2; // 每個和弦兩拍
+  const t0 = ctx.currentTime + 0.08;
+  const boxes = document.querySelectorAll(".chord");
+  state.chords.forEach((c, i) => {
+    const start = t0 + i * chordLen;
+    const m = chordMidis(c);
+    playNote(ctx, m.bass, start, chordLen * 0.95, 0.22);
+    m.right.forEach(n => playNote(ctx, n, start + 0.01, chordLen * 0.9, 0.12));
+    playTimers.push(setTimeout(() => {
+      boxes.forEach(b => b.classList.remove("now"));
+      if (boxes[i]) boxes[i].classList.add("now");
+    }, (start - ctx.currentTime) * 1000));
+  });
+  const total = state.chords.length * chordLen;
+  playTimers.push(setTimeout(() => {
+    boxes.forEach(b => b.classList.remove("now"));
+  }, (t0 - ctx.currentTime + total) * 1000));
+  showGrade();
+}
+
+/* ---------- 練習流程 ---------- */
+const state = { key: null, prog: null, chords: [], revealed: false, graded: false };
+const $ = id => document.getElementById(id);
+const tempoInput = $("tempo");
+
+function pickRandom(arr, avoid) {
+  if (arr.length < 2) return arr[0];
+  let x;
+  do { x = arr[Math.floor(Math.random() * arr.length)]; } while (x === avoid);
+  return x;
+}
+
+function newQuestion() {
+  stopPlayback();
+  state.key = pickRandom(KEYS, state.key);
+  state.prog = pickRandom(PROGRESSIONS, state.prog);
+  state.chords = state.prog.degrees.map(d => chordOf(state.key, d));
+  state.revealed = false;
+  state.graded = false;
+  render();
+  setFeedback("");
+}
+
+function render() {
+  $("keyName").textContent = keyLabel(state.key) + " 大調";
+  $("progName").textContent = "和弦進行：" + state.prog.name;
+  const box = $("chords");
+  box.innerHTML = "";
+  state.chords.forEach(c => {
+    const el = document.createElement("div");
+    el.className = "chord";
+    el.innerHTML = '<div class="deg">' + c.degreeLabel + '</div>' +
+      '<div class="name' + (state.revealed ? "" : " hidden") + '">' + c.name + '</div>';
+    box.appendChild(el);
+  });
+  $("revealBtn").disabled = state.revealed;
+  $("gradeBtns").classList.toggle("show", state.revealed && !state.graded);
+}
+
+function reveal() {
+  if (state.revealed) return;
+  state.revealed = true;
+  render();
+}
+function showGrade() {
+  if (!state.revealed) reveal();
+}
+function setFeedback(t) { $("feedback").textContent = t; }
+
+function grade(correct) {
+  if (state.graded || !state.revealed) return;
+  state.graded = true;
+  $("gradeBtns").classList.remove("show");
+  setFeedback(correct
+    ? "很好！" + keyLabel(state.key) + " 調又熟一點了，下一題馬上來。"
+    : "沒關係，" + keyLabel(state.key) + " 調之後會再出現，下一題馬上來。");
+  setTimeout(newQuestion, 1200);
+}
+
+$("revealBtn").addEventListener("click", reveal);
+$("playBtn").addEventListener("click", playProgression);
+$("skipBtn").addEventListener("click", newQuestion);
+$("rightBtn").addEventListener("click", () => grade(true));
+$("wrongBtn").addEventListener("click", () => grade(false));
+tempoInput.addEventListener("input", () => {
+  $("tempoLabel").textContent = tempoInput.value + " BPM";
+});
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); playProgression(); }
+  else if (k === "a") reveal();
+  else if (k === "n") newQuestion();
+  else if (k === "1") grade(true);
+  else if (k === "2") grade(false);
+});
+
+newQuestion();
+</script>
 </body>
 </html>
