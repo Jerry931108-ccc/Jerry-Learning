@@ -56,8 +56,8 @@
   }
   .chord .deg { font-size: 1.5rem; font-weight: 700; }
   .chord .name { font-size: 1.15rem; color: var(--accent); min-height: 1.6em; }
-  .chord .name.hidden { color: transparent; text-shadow: none; }
-  .chord .name.hidden::after { content: "？"; color: var(--line); }
+  .chord .name.hidden { font-size: 0; }
+  .chord .name.hidden::after { content: "？"; color: var(--line); font-size: 1.15rem; }
   .chord.now { border-color: var(--accent); transform: translateY(-3px); }
 
   .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
@@ -88,6 +88,25 @@
 
   .tempo { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: .9rem; }
   .tempo input { flex: 1; accent-color: var(--accent); }
+
+  .today { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--panel-2); border-radius: 12px; padding: 12px; text-align: center; }
+  .stat .num { font-size: 1.8rem; font-weight: 700; }
+  .stat .lbl { color: var(--muted); font-size: .85rem; }
+  .keys-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .key-stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .key-stat.weak { border-color: var(--bad); }
+  .key-stat .k { font-weight: 700; }
+  .key-stat .r { color: var(--muted); font-size: .8rem; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--good); width: 0; }
+  .weakest { margin-top: 12px; color: var(--muted); font-size: .95rem; }
+  .weakest b { color: var(--bad); }
 
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; text-align: center; }
   @media (max-width: 480px) {
@@ -129,6 +148,18 @@
       <button class="bad" id="wrongBtn">要再練<kbd>2</kbd></button>
     </div>
     <div class="feedback" id="feedback"></div>
+  </section>
+
+  <section class="card" id="progress">
+    <h2>今天的進度</h2>
+    <div class="today">
+      <div class="stat"><div class="num" id="todayDone">0</div><div class="lbl">今天練了幾題</div></div>
+      <div class="stat"><div class="num" id="todayRight">0</div><div class="lbl">彈對幾題</div></div>
+      <div class="stat"><div class="num" id="todayRate">–</div><div class="lbl">正確率</div></div>
+    </div>
+    <h2 style="margin-top:20px">每個調（累計）</h2>
+    <div class="keys-grid" id="keysGrid"></div>
+    <div class="weakest" id="weakest"></div>
   </section>
 
   <footer>Jerry-Learning 原形 1</footer>
@@ -317,9 +348,77 @@ function showGrade() {
 }
 function setFeedback(t) { $("feedback").textContent = t; }
 
+/* ---------- 進度：存在這台電腦的瀏覽器裡 ---------- */
+const STORE_KEY = "jerry-learning-transpose-v1";
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function loadStats() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && s.days && s.keys) return s;
+  } catch (e) {}
+  return { days: {}, keys: {} };
+}
+let stats = loadStats();
+function saveStats() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(stats)); } catch (e) {}
+}
+function record(keyName, correct) {
+  const t = todayStr();
+  stats.days[t] = stats.days[t] || { done: 0, right: 0 };
+  stats.keys[keyName] = stats.keys[keyName] || { done: 0, right: 0 };
+  stats.days[t].done++;
+  stats.keys[keyName].done++;
+  if (correct) { stats.days[t].right++; stats.keys[keyName].right++; }
+  saveStats();
+  renderProgress();
+}
+function renderProgress() {
+  const d = stats.days[todayStr()] || { done: 0, right: 0 };
+  $("todayDone").textContent = d.done;
+  $("todayRight").textContent = d.right;
+  $("todayRate").textContent = d.done ? Math.round(d.right / d.done * 100) + "%" : "–";
+
+  // 找最弱的調：練過的調裡正確率最低的（一樣低就選練得少的）
+  let weakest = null;
+  KEYS.forEach(k => {
+    const s = stats.keys[keyLabel(k)];
+    if (!s || !s.done) return;
+    const rate = s.right / s.done;
+    if (!weakest || rate < weakest.rate || (rate === weakest.rate && s.done < weakest.done)) {
+      weakest = { name: keyLabel(k), rate, done: s.done };
+    }
+  });
+  if (weakest && weakest.rate === 1) weakest = null;
+
+  const grid = $("keysGrid");
+  grid.innerHTML = "";
+  KEYS.forEach(k => {
+    const name = keyLabel(k);
+    const s = stats.keys[name] || { done: 0, right: 0 };
+    const pct = s.done ? Math.round(s.right / s.done * 100) : 0;
+    const el = document.createElement("div");
+    el.className = "key-stat" + (weakest && weakest.name === name ? " weak" : "");
+    el.innerHTML = '<div class="k">' + name + ' 調</div>' +
+      '<div class="r">' + (s.done ? "對 " + s.right + "／練 " + s.done : "還沒練") + '</div>' +
+      '<div class="bar"><span style="width:' + pct + '%"></span></div>';
+    grid.appendChild(el);
+  });
+
+  const untried = KEYS.filter(k => !(stats.keys[keyLabel(k)] || {}).done).length;
+  let msg = "";
+  if (weakest) msg = "目前最弱的是 <b>" + weakest.name + " 調</b>（正確率 " + Math.round(weakest.rate * 100) + "%），可以多練幾次。";
+  if (untried) msg += (msg ? " " : "") + "還有 " + untried + " 個調沒練過。";
+  if (!msg) msg = "11 個調都練過，而且都彈對了！";
+  $("weakest").innerHTML = msg;
+}
+
 function grade(correct) {
   if (state.graded || !state.revealed) return;
   state.graded = true;
+  record(keyLabel(state.key), correct);
   $("gradeBtns").classList.remove("show");
   setFeedback(correct
     ? "很好！" + keyLabel(state.key) + " 調又熟一點了，下一題馬上來。"
@@ -346,6 +445,7 @@ document.addEventListener("keydown", e => {
   else if (k === "2") grade(false);
 });
 
+renderProgress();
 newQuestion();
 </script>
 </body>
