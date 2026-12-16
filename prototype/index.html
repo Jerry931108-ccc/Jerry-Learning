@@ -86,6 +86,11 @@
     border: 1px solid var(--line); border-radius: 4px;
     padding: 0 5px; margin-left: 6px; color: var(--muted);
   }
+  .key-pick { display: none; margin-top: 16px; }
+  .key-pick.show { display: block; }
+  .key-pick p { margin: 0 0 8px; color: var(--muted); font-size: .9rem; }
+  .key-pick .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .key-pick button { min-height: 48px; padding: 8px; flex: none; font-weight: 700; }
   .grade { display: none; }
   .grade.show { display: flex; }
   .feedback { margin-top: 12px; min-height: 1.5em; color: var(--muted); }
@@ -150,6 +155,10 @@
       <button id="revealBtn">看答案<kbd>A</kbd></button>
       <button id="playBtn">▶ 播放<kbd>空白鍵</kbd></button>
       <button id="skipBtn">換一題<kbd>N</kbd></button>
+    </div>
+    <div class="key-pick" id="keyPick">
+      <p>你覺得是哪個調？</p>
+      <div class="grid" id="keyPickGrid"></div>
     </div>
     <div class="btns grade" id="gradeBtns">
       <button class="good" id="rightBtn">彈對了<kbd>1</kbd></button>
@@ -350,6 +359,7 @@ function render() {
       '<div class="name' + (state.revealed ? "" : " hidden") + '">' + c.name + '</div>';
     box.appendChild(el);
   });
+  $("keyPick").classList.toggle("show", state.mode === "ear" && !state.revealed);
   $("revealBtn").disabled = state.revealed;
   $("gradeBtns").classList.toggle("show", state.revealed && !state.graded);
 }
@@ -439,8 +449,26 @@ function grade(correct) {
   setFeedback(correct
     ? "很好！" + keyLabel(state.key) + " 調又熟一點了，下一題馬上來。"
     : "沒關係，" + keyLabel(state.key) + " 調之後會再出現，下一題馬上來。");
-  setTimeout(newQuestion, 1200);
+  setTimeout(newQuestion, state.mode === "ear" ? 2200 : 1200);
 }
+
+// 聽音猜調：點一個調當作答案，自動判斷對錯並記進進度
+function guessKey(name) {
+  if (state.mode !== "ear" || state.revealed) return;
+  const answer = keyLabel(state.key);
+  state.revealed = true;
+  render();
+  grade(name === answer);
+  setFeedback(name === answer
+    ? "答對了！就是 " + answer + " 調，下一題馬上來。"
+    : "你選了 " + name + " 調，答案是 " + answer + " 調。這題記成要再練，下一題馬上來。");
+}
+KEYS.forEach(k => {
+  const b = document.createElement("button");
+  b.textContent = keyLabel(k);
+  b.addEventListener("click", () => guessKey(keyLabel(k)));
+  $("keyPickGrid").appendChild(b);
+});
 
 function setMode(m) {
   if (state.mode === m) return;
